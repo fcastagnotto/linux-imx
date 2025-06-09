@@ -40,9 +40,16 @@
 #define ST7701_CMD2_BK1_VGLS			0xB5 /* VGL Voltage setting */
 #define ST7701_CMD2_BK1_PWCTLR1			0xB7 /* Power Control 1 */
 #define ST7701_CMD2_BK1_PWCTLR2			0xB8 /* Power Control 2 */
-#define ST7701_CMD2_BK1_SPD1			0xC1 /* Source pre_drive timing set1 */
+#define ST7701_CMD2_BK1_SPD1            0xC1 /* Source pre_drive timing set1 */
+#define DSI_CMD2_BK1_PWCTLR3	0xB9 /* Power Control 3 - AGGIUNTO! */
+#define DSI_CMD2_BK1_SPD1		0xC1 /* Source pre_drive timing set1 */
 #define ST7701_CMD2_BK1_SPD2			0xC2 /* Source EQ2 Setting */
 #define ST7701_CMD2_BK1_MIPISET1		0xD0 /* MIPI Setting 1 */
+
+#define DSI_CMD2BK0_SEL			0x10
+#define DSI_CMD2BK1_SEL			0x11
+#define DSI_CMD2BK3_SEL			0x13
+#define DSI_CMD2BKX_SEL_NONE		0x00
 
 /* Command2, BK0 bytes */
 #define ST7701_CMD2_BK0_GAMCTRL_AJ_MASK		GENMASK(7, 6)
@@ -83,6 +90,10 @@
 #define ST7701_CMD2_BK1_PWRCTRL1_APOS_MASK	GENMASK(1, 0)
 #define ST7701_CMD2_BK1_PWRCTRL2_AVDD_MASK	GENMASK(5, 4)
 #define ST7701_CMD2_BK1_PWRCTRL2_AVCL_MASK	GENMASK(1, 0)
+
+#define DSI_CMD2_BK1_PWRCTRL3_SVPO_PUM_MASK	GENMASK(5, 4)
+#define DSI_CMD2_BK1_PWRCTRL3_SVNO_PUM_MASK	GENMASK(1, 0)
+
 #define ST7701_CMD2_BK1_SPD1_ONES_MASK		GENMASK(6, 4)
 #define ST7701_CMD2_BK1_SPD1_T2D_MASK		GENMASK(3, 0)
 #define ST7701_CMD2_BK1_SPD2_ONES_MASK		GENMASK(6, 4)
@@ -215,6 +226,7 @@ static void st7701_init_sequence(struct st7701 *st7701)
 
 	/* We need to wait 5ms before sending new commands */
 	msleep(5);
+	msleep(120);//FRANKDBG: required by Densitron dmt040wvnmcmi_1c
 
 	ST7701_WRITE(st7701, MIPI_DCS_EXIT_SLEEP_MODE, 0x00);
 
@@ -253,12 +265,23 @@ static void st7701_init_sequence(struct st7701 *st7701)
 	 * The PCLK is number of pixel clock per line, which matches
 	 * mode htotal. The minimum is 512 PCLK.
 	 */
-	ST7701_WRITE(st7701, ST7701_CMD2_BK0_INVSEL,
-		   ST7701_CMD2_BK0_INVSEL_ONES_MASK |
-		   FIELD_PREP(ST7701_CMD2_BK0_INVSEL_NLINV_MASK, desc->nlinv),
-		   FIELD_PREP(ST7701_CMD2_BK0_INVSEL_RTNI_MASK,
-			      (clamp((u32)mode->htotal, 512U, 1008U) - 512) / 16));
+//#ifndef FRANKDBG
+//	ST7701_WRITE(st7701, ST7701_CMD2_BK0_INVSEL,
+//		   ST7701_CMD2_BK0_INVSEL_ONES_MASK |
+//		   FIELD_PREP(ST7701_CMD2_BK0_INVSEL_NLINV_MASK, desc->nlinv),
+//		   FIELD_PREP(ST7701_CMD2_BK0_INVSEL_RTNI_MASK,
+//			      (clamp((u32)mode->htotal, 512U, 1008U) - 512) / 16));
+// #else
+ 	ST7701_WRITE(st7701, ST7701_CMD2_BK0_INVSEL,
+ 		   ST7701_CMD2_BK0_INVSEL_ONES_MASK |
+ 		   FIELD_PREP(ST7701_CMD2_BK0_INVSEL_NLINV_MASK, desc->nlinv),
+ 		   0x08); // tbd PROVA !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+// #endif //FRANKDBG
 
+//FRANKDBG
+// /*[RS]	Qui nel TXT Densitron c'è un comando 0xCC con dato 0x18 - Non lo mettiamo perché nel controller ST7701S non c'è un tale comando */
+	ST7701_WRITE(st7701, 0xCC,0x18); //[FRANKDBG]
+// #endif
 	/* Command2, BK1 */
 	st7701_switch_cmd_bkx(st7701, true, 1);
 
@@ -302,6 +325,15 @@ static void st7701_init_sequence(struct st7701 *st7701)
 		   FIELD_PREP(ST7701_CMD2_BK1_PWRCTRL2_AVCL_MASK,
 			      DIV_ROUND_CLOSEST(-4400 - desc->avcl_mv, 200)));
 
+//#ifdef FRANKDBG
+/*[RS]	Questo aggiunto per renderlo congruente con il TXT di Densitron;
+		si tratta del comando 0xB9 che configura Pump+ = 5 e Pump- = 4 */
+		ST7701_WRITE(st7701, DSI_CMD2_BK1_PWCTLR3,
+		   FIELD_PREP(DSI_CMD2_BK1_PWRCTRL3_SVPO_PUM_MASK,
+			      1) |
+		   FIELD_PREP(DSI_CMD2_BK1_PWRCTRL3_SVNO_PUM_MASK,
+			      0));
+//#endif
 	/* T2D = 0.2us * T2D[3:0] */
 	ST7701_WRITE(st7701, ST7701_CMD2_BK1_SPD1,
 		   ST7701_CMD2_BK1_SPD1_ONES_MASK |
@@ -312,11 +344,15 @@ static void st7701_init_sequence(struct st7701 *st7701)
 	ST7701_WRITE(st7701, ST7701_CMD2_BK1_SPD2,
 		   ST7701_CMD2_BK1_SPD2_ONES_MASK |
 		   FIELD_PREP(ST7701_CMD2_BK1_SPD2_T3D_MASK,
-			      DIV_ROUND_CLOSEST(desc->t3d_ns - 4000, 800)));
-
+// #ifdef FRANKDBG
+//			      DIV_ROUND_CLOSEST(desc->t3d_ns - 4000, 800)));
+// #else
+ 				DIV_ROUND_CLOSEST(desc->t3d_ns, 800)));  // MR: removed -4000 because there is no offset
+// #endif
 	ST7701_WRITE(st7701, ST7701_CMD2_BK1_MIPISET1,
 		   ST7701_CMD2_BK1_MIPISET1_ONES |
 		   (desc->eot_en ? ST7701_CMD2_BK1_MIPISET1_EOT_EN : 0));
+msleep(100); /* [FRANKDBG] delay */
 }
 
 static void ts8550b_gip_sequence(struct st7701 *st7701)
@@ -344,6 +380,45 @@ static void ts8550b_gip_sequence(struct st7701 *st7701)
 		   0xFF, 0xFF, 0xFF, 0xF3, 0x27, 0x65, 0x40, 0x1F, 0xFF);
 }
 
+
+static void dmt040wvnmcmi_1c_gip_sequence(struct st7701 *st7701)
+{
+	/**
+	 * ST7701_SPEC_V1.2 is unable to provide enough information above this
+	 * specific command sequence, so grab the same from vendor BSP driver.
+	 */
+
+	ST7701_WRITE(st7701, 0xE0,	0x00, 0x00, 0x02);
+	ST7701_WRITE(st7701, 0xE1,	0x08, 0x00, 0x0A, 0x00,		0x07, 0x00, 0x09, 0x00,		0x00, 0x33, 0x33);
+	ST7701_WRITE(st7701, 0xE2,	0x00, 0x00, 0x00, 0x00,		0x00, 0x00, 0x00, 0x00,		0x00, 0x00, 0x00, 0x00,		0x00);
+	ST7701_WRITE(st7701, 0xE3,	0x00, 0x00, 0x33, 0x33);
+	ST7701_WRITE(st7701, 0xE4,	0x44, 0x44);
+	ST7701_WRITE(st7701, 0xE5,	0x0E, 0x60, 0xA0, 0xA0,		0x10, 0x60, 0xA0, 0xA0,		0x0A, 0x60, 0xA0, 0xA0,		0x0C, 0x60, 0xA0, 0xA0);   
+	ST7701_WRITE(st7701, 0xE6,	0x00, 0x00, 0x33, 0x33);
+	ST7701_WRITE(st7701, 0xE7,	0x44, 0x44);
+	ST7701_WRITE(st7701, 0xE8,	0x0D, 0x60, 0xA0, 0xA0,		0x0F, 0x60, 0xA0, 0xA0,		0x09, 0x60, 0xA0, 0xA0,		0x0B, 0x60, 0xA0, 0xA0);
+	ST7701_WRITE(st7701, 0xEB,	0x02, 0x01, 0xE4, 0xE4,		0x44, 0x00, 0x40);
+	ST7701_WRITE(st7701, 0xEC,	0x02, 0x01);
+	ST7701_WRITE(st7701, 0xED,	0xAB, 0x89, 0x76, 0x54,		0x01, 0xFF, 0xFF, 0xFF,		0xFF, 0xFF, 0xFF, 0x10,		0x45, 0x67, 0x98, 0xBA);
+
+
+	// ST7701_WRITE(st7701, DSI_CMD2BKX_SEL,
+	// 	0x77, 0x01, 0x00, 0x00, DSI_CMD2BKX_SEL_NONE);
+	st7701_switch_cmd_bkx(st7701, false, 0);
+
+		ST7701_WRITE(st7701, 0x36,
+		0x00);
+
+
+		ST7701_WRITE(st7701, 0x3A,
+		0x70); //24 bit per pixel
+
+		ST7701_WRITE(st7701, 0x29);
+
+	msleep(25);
+}
+
+			
 static void dmt028vghmcmi_1a_gip_sequence(struct st7701 *st7701)
 {
 	ST7701_WRITE(st7701, 0xEE, 0x42);
@@ -656,6 +731,26 @@ static const struct drm_display_mode ts8550b_mode = {
 	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
 };
 
+
+
+static const struct drm_display_mode dmt040wvnmcmi_1c_mode = {
+	.clock 			= 30000, // equal to 542*821*67fps *1000
+
+	.hdisplay		= 480,
+	.hsync_start		= 480 + 10,
+	.hsync_end		= 480 + 10 + 2,
+	.htotal			= 480 + 10 + 2 + 50, //542
+	.vdisplay		= 800,
+	.vsync_start		= 800 + 2, 
+	.vsync_end		= 800 + 2 + 2, 
+	.vtotal			= 800 + 2 + 2 + 17, //832
+
+	.width_mm	= 52,
+	.height_mm	= 86,
+
+	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+};
+
 static const struct st7701_panel_desc ts8550b_desc = {
 	.mode = &ts8550b_mode,
 	.lanes = 2,
@@ -735,6 +830,88 @@ static const struct st7701_panel_desc ts8550b_desc = {
 	.eot_en = true,
 	.gip_sequence = ts8550b_gip_sequence,
 };
+
+static const struct st7701_panel_desc dmt040wvnmcmi_1c_desc = {
+	.mode = &dmt040wvnmcmi_1c_mode,
+	.lanes = 2,
+	.format = MIPI_DSI_FMT_RGB888,
+
+	.panel_sleep_delay = 120,
+
+	.pv_gamma = {
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 1) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC0_MASK, 0),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC4_MASK, 0x9),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 2) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC8_MASK, 0x11),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC16_MASK, 0xd),
+
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 0) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC24_MASK, 0x12),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC52_MASK, 0x7),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC80_MASK, 0x2),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC108_MASK, 0x9),
+
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC147_MASK, 0x9),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC175_MASK, 0x1F),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC203_MASK, 0x4),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 1) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC231_MASK, 0x10),
+
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC239_MASK, 0xf),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC247_MASK, 0x24),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 0) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC251_MASK, 0x29),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC255_MASK, 0x1f)
+	},
+	.nv_gamma = {
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 1) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC0_MASK, 0),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC4_MASK, 0xb),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 0x3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC8_MASK, 0x10),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC16_MASK, 0x11),
+
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 2) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC24_MASK, 0x12),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC52_MASK, 0x7),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC80_MASK, 0x0),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC108_MASK, 0x8),
+
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC147_MASK, 0x7),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC175_MASK, 0x1c),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC203_MASK, 0x6),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 1) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC231_MASK, 0x13),
+
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC239_MASK, 0x12),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 1) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC247_MASK, 0x23),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC251_MASK, 0x2b),
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_AJ_MASK, 3) |
+		CFIELD_PREP(ST7701_CMD2_BK0_GAMCTRL_VC255_MASK, 0x1f)
+	},
+	.nlinv = 7, /* NLINV = 7 => column (not fully understood) */
+	.vop_uv = 4800000, /* required 0x65, it means 4.8V */
+	.vcom_uv = 1425000, /* required 0x6A, it means 1.425V */
+	.vgh_mv = 15000, /* required 0x87, it means 15V plus a bit indicated as "x" in the datasheet (don't care?) */
+	.vgl_mv = -10170, /* required 0x49, it means -10.17V plus bit 6 set to 1 */
+	.avdd_mv = 6600, /* required 0x20, it means AVDD = 6.6V and AVCL = -4.4V */
+	.avcl_mv = -4400, /* required 0x20, it means AVDD = 6.6V and AVCL = -4.4V */
+	.gamma_op_bias = OP_BIAS_MIDDLE, /* required 0x85, it means MIDDLE/MIN/MIN */
+	.input_op_bias = OP_BIAS_MIN, /* required 0x85, it means MIDDLE/MIN/MIN */
+	.output_op_bias = OP_BIAS_MIN, /* required 0x85, it means MIDDLE/MIN/MIN */
+	.t2d_ns = 1600, /* required 0x78, it means 1.6us */
+	.t3d_ns = 6400, /* required 0x78, it means 6.4us */
+	.eot_en = true, /* required 0x88, it means EOT_EN = true (and ERR_SEL = Disable) */
+	.gip_sequence = dmt040wvnmcmi_1c_gip_sequence,
+/*[RS] **************************************************************************** - END */
+	};
 
 static const struct drm_display_mode dmt028vghmcmi_1a_mode = {
 	.clock		= 22325,
@@ -1155,6 +1332,7 @@ static int st7701_probe(struct device *dev, int connector_type)
 		return -ENOMEM;
 
 	desc = of_device_get_match_data(dev);
+
 	if (!desc)
 		return -ENODEV;
 
@@ -1264,6 +1442,7 @@ static const struct of_device_id st7701_dsi_of_match[] = {
 	{ .compatible = "densitron,dmt028vghmcmi-1a", .data = &dmt028vghmcmi_1a_desc },
 	{ .compatible = "elida,kd50t048a", .data = &kd50t048a_desc },
 	{ .compatible = "techstar,ts8550b", .data = &ts8550b_desc },
+	{ .compatible = "densitron,dmt040wvnmcmi-1c", .data = &dmt040wvnmcmi_1c_desc },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, st7701_dsi_of_match);
